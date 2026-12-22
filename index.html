@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>寻路游戏</title>
+    <style>
+        :root { --cell-size: 28px; --primary: #3498db; --success: #34b93f; }
+        body { font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #eaeff2; margin: 0; display: flex; height: 100vh; }
+         /*:root,定义CSS全局变量，统一管理样式参数     cellsize：28px（地图单元格尺寸）     primary，success，主题色，蓝色表当前状态，绿色是开始寻路键的颜色*/
+         /*定义字体为苹方，微软雅黑     背景色白色    清楚默认外边距margin：0   用flex布局让body铺满整个浏览器视口，且用flex元素时body的子元素也会自动撑开*/
+
+        /* 侧边控制栏 */
+        .sidebar { width: 320px; background: white; box-shadow: 2px 0 10px rgba(0,0,0,0.1); padding: 20px; overflow-y: auto; z-index: 10;display: flex; flex-direction: column;}
+        h2 { color: #2c3e50; border-bottom: 2px solid var(--primary); padding-bottom: 10px; }
+         /*sidebar，侧边栏容器，宽度320，背景白色+阴影，内边距20   overflow-y:auto表示内容超出时可垂直滚动  Z-index让侧边栏层级更高，避免遮挡*/
+         /*h2，侧边栏标题   calor颜色     border-buttom底部加2px的边框   padding-buttom留10px的空白*/
+        
+        .section { margin-bottom: 25px; padding: 15px; background: #ffffff; border-radius: 8px; }
+        .section-title { font-weight: bold; margin-bottom: 10px; display: block; color: #555; }
+         /*section侧边栏的区块容器     section-title区块标题*/
+
+        /* 地图容器 */
+        .main-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+        .map-container { 
+            display: grid; background: #bdc3c7; border: 3px solid #34495e; 
+            grid-gap: 1px; user-select: none;
+        }
+
+        .map-cell {
+            width: var(--cell-size); height: var(--cell-size);
+            background: #fff; transition: background 0.1s;         /*变色有0.1的过渡*/
+            display: flex; align-items: center; justify-content: center; font-size: 12px;
+        }
+        /*main-stage地图的父容器    map-container地图容器     map-cell地图单元格*/
+
+        /* 地形与状态样式 */
+        .t-plain { background-color: #ffffff; }
+        .t-road { background-color: #bdc3c7; }
+        .t-fast { background-color: #2c3e50; }
+        .t-water { background-color: #3498db; }
+         /*定义地形元素的颜色*/
+        
+        .is-start { background: var(--success) !important; border-radius: 50%; transform: scale(0.8); color: white; }
+        .is-end { background: #e74c3c !important; border-radius: 4px; transform: scale(0.8); color: white; }
+        .is-waypoint { background: #f1c40f !important; font-weight: bold; border-radius: 50%; width: 20px; height: 20px; color: black; }
+        .is-path { background: #6c6c6a; opacity: 0.8; animation: pulse 0.4s; }
+         /*分别定义各个功能元素的样式  起点，终点，途径点，路径*/
+
+        @keyframes pulse { 0% { transform: scale(0.6); } 100% { transform: scale(1); } }
+        /*通过@keyframes pulse动画，让路径元素（.is-path）呈现 “从 0.6 到 1” 的缩放过渡，形成脉冲动效*/
+
+        button { 
+            width: 100%; padding: 10px; margin: 4px 0; border: 1px solid #ddd; 
+            background: #fff; cursor: pointer; border-radius: 4px; transition: 0.2s;
+        }
+        button:hover { background: #f0f0f0; }
+        button.active { background: var(--primary); color: white; border-color: var(--primary); }
+        .btn-primary { background: var(--success); color: white; font-weight: bold; border: none; margin-top: 20px; font-size: 16px; }
+        
+        .hint { font-size: 12px; color: #888; margin-top: 5px; }
+        /*规范按钮样式和交互状态     hover基础样式 active激活样式 primary强调型按钮（红色）*/
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2>A*寻路</h2>
+        
+        <div class="section">    <!--地图选择模块-->
+            <span class="section-title">1. 地图选择</span>
+            <div style="display: flex; gap: 5px;">
+                <button id="btn-map-sys" onclick="switchMapMode('system')">系统地图</button>
+                <button id="btn-map-cus" onclick="switchMapMode('custom')" class="active">自定义地图</button>
+            </div>
+            <select id="sys-map-select" style="width: 100%; margin-top:5px; display:none;" onchange="loadPresetMap()">
+                <option value="none">-- 选择预设地形 --</option>
+                <option value="maze">迷宫森林</option>
+                <option value="river">双河交汇</option>
+                <option value="highway">高速环路</option>
+            </select>
+        </div>
+
+        <div class="section">    <!--目标设置模块-->
+            <span class="section-title">2. 设置目标 (点击地图)</span>
+            <button id="mode-start" onclick="setMode('start')">🚩 起点</button>
+            <button id="mode-end" onclick="setMode('end')">🏁 终点</button>
+            <button id="mode-way" onclick="setMode('waypoint')">📍 途径点 (+)</button>
+        </div>
+
+        <div class="section">    <!--地形笔刷模块-->
+            <span class="section-title">3. 地形笔刷 (按住并拖动)</span>
+            <button class="t-btn active" data-t="plain">空地 (代价:3)</button>
+            <button class="t-btn" data-t="road">公路 (代价:2)</button>
+            <button class="t-btn" data-t="fast">高速 (代价:1)</button>
+            <button class="t-btn" data-t="water">河流 (障碍物)</button>
+        </div>
+
+        <button class="btn-primary" onclick="runPathfinding()">生成最优路线</button>
+        <button onclick="clearAll()" style="color:#e74c3c">清空地图</button>
+        <!--核心操作按钮-->
+
+         <div style="margin-top: auto; padding-top: 20px;">   <!--鸣谢区-->
+            <button onclick="toggleCredits()" style="font-size: 12px; color: #7f8c8d; background: #f8f9fa;">📜 特别鸣谢</button>
+            <div id="credits-box" style="display: none; background: #f9f9f9; padding: 10px; border: 1px solid #eee; border-radius: 4px; font-size: 13px; color: #666; margin-top: 5px; line-height: 1.6;">
+                本项目借用了 <b>豆包，gimini</b> 提供技术支持，提示作者不知道该如何实现的代码<br>
+                <b>【关于A*算法的介绍】</b><br>
+                在 A * 算法中，每个节点的优先级由f(n) = g(n) + h(n)决定：<br>
+                g(n)：起点到当前节点n的实际代价（已走的步数 / 地形成本）；<br>
+                h(n)：当前节点n到终点的预估代价（由启发式函数计算）。<br>
+                h(n)的作用是 “引导算法向终点方向搜索”<br>
+                感谢您的使用！    ----box
+            </div>
+        </div>
+    </div>
+
+    <div class="main-stage">
+        <div id="status-bar" style="margin-bottom: 10px; font-weight: bold; color: #34495e;">模式：等待操作</div>
+        <div class="map-container" id="grid"></div>
+    </div>
+<script>
+    const ROWS = 20;
+    const COLS = 30;
+    let editMode = 'terrain';       /*标记当前编辑模式*/
+    let currentTerrain = 'plain';        /*默认地形类型*/
+    let isMouseDown = false;       /*标记鼠标按下状态*/
+    
+    let startNode = null;       /*储存路径规划的起点终点途径点数据*/
+    let endNode = null;
+    let waypoints = []; 
+    let mapData = [];        /*二维数组结构存储每个单元格的地形数据*/
+
+    const TERRAIN_CONFIG = {
+        plain: { cost: 3, class: 't-plain' },
+        road: { cost: 2, class: 't-road' },
+        fast: { cost: 1, class: 't-fast' },
+        water: { cost: Infinity, class: 't-water' }
+    };    /*定义每种地形类型的代价*/
+
+    function initGrid() {    /*地图网格的创建和交互绑定*/
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        grid.style.gridTemplateColumns = `repeat(${COLS}, var(--cell-size))`;    /*生成20*30的网格*/
+        
+        grid.onmousedown = (e) => { isMouseDown = true; e.preventDefault(); };
+        window.onmouseup = () => { isMouseDown = false; };       /*鼠标状态管理，便于拖拽绘制地形*/
+
+        for (let r = 0; r < ROWS; r++) {
+            mapData[r] = [];
+            for (let c = 0; c < COLS; c++) {      /*循环生成网格*/
+                const cell = document.createElement('div');
+                cell.className = 'map-cell t-plain';
+                cell.id = `cell-${r}-${c}`;
+                /*为每个坐标（r,c）创建 DOM 元素并配置基础属性：
+                创建div作为单元格载体
+                设置类名：map-cell（绑定 CSS 基础样式）+ t-plain（默认地形为 “空地”，关联地形样式）
+                设置唯一 ID：cell-${r}-${c}，通过行列坐标标识单元格，便于后续精准定位（如修改地形、设置节点）*/
+                
+                cell.onmouseenter = () => { if(isMouseDown && editMode === 'terrain') applyTerrain(r, c); };
+                cell.onmousedown = () => { 
+                    if(editMode !== 'terrain') applySpecial(r,c);
+                    else applyTerrain(r, c); 
+                };
+                /*为单元格绑定鼠标事件，支撑 “地形绘制”“节点设置” 的交互：
+                  onmouseenter事件：
+                    当鼠标处于 “按下状态（isMouseDown）” 且当前是 “地形编辑模式（editMode === 'terrain'）” 时，触发applyTerrain(r,c)，实现拖拽绘制地形（鼠标划过单元格即可修改地形）；
+                  onmousedown事件：
+                    根据编辑模式判断操作：
+                      若不是地形模式（如 “起点 / 终点模式”），触发applySpecial(r,c)，实现点击设置特殊节点（起点、终点等）；
+                      若是地形模式，触发applyTerrain(r,c)，实现点击绘制地形。*/
+
+                grid.appendChild(cell);     /*将单元格添加到网格容器（grid.appendChild(cell)），完成可视化渲染*/
+                mapData[r][c] = 'plain';     /*初始化地形为空地*/
+        }
+    }
+}
+
+    // 绘制地形
+    function applyTerrain(r, c) {
+        setCellTerrain(r, c, currentTerrain);
+    }
+
+    // 核心函数：设置任一格子的地形，特殊节点
+    function setCellTerrain(r, c, type) {    /*设置地形*/
+        const cell = document.getElementById(`cell-${r}-${c}`);    /*通过 ID 获取目标单元格元素*/
+        if (!cell || cell.classList.contains('is-start') || cell.classList.contains('is-end')) return;      /*校验拦截：若单元格不存在，或当前是 “起点（is-start）”“终点（is-end）”，则终止操作（避免修改关键路径节点的地形）*/
+
+        Object.values(TERRAIN_CONFIG).forEach(cfg => cell.classList.remove(cfg.class));   /*清除旧地形样式：遍历TERRAIN_CONFIG的所有地形类，移除单元格上的旧地形样式*/
+        cell.classList.add(TERRAIN_CONFIG[type].class);    /*添加新地形样式：根据传入的地形类型（type），从TERRAIN_CONFIG中获取对应类名并添加*/
+        mapData[r][c] = type;    /*同步数据：更新mapData中对应坐标的地形类型*/
+    }
+
+    function applySpecial(r, c) {     /*设置特殊节点*/
+        const cell = document.getElementById(`cell-${r}-${c}`);
+        if(editMode === 'start') {
+            if(startNode) document.getElementById(`cell-${startNode.r}-${startNode.c}`).classList.remove('is-start');
+            startNode = {r, c};
+            cell.className = 'map-cell is-start';
+            cell.innerText = '🚩';
+        } else if(editMode === 'end') {
+            if(endNode) document.getElementById(`cell-${endNode.r}-${endNode.c}`).classList.remove('is-end');
+            endNode = {r, c};
+            cell.className = 'map-cell is-end';
+            cell.innerText = '🏁';      /*旧节点重置 数据更新 添加可视化标记*/
+        } else if(editMode === 'waypoint') {
+            waypoints.push({r, c});
+            const span = document.createElement('span');
+            span.className = 'is-waypoint';
+            span.innerText = waypoints.length;
+            cell.appendChild(span);       /*数据记录（坐标，序号）   可视化标记*/
+        }
+    }
+
+    // A* 算法优化版
+    function search(start, end) {
+        let openSet = [start];          //待探索的节点集合
+        const cameFrom = new Map();          //记录节点的父节点，便于后续回溯路径   map类型类似Python中的键值对
+        const gScore = new Map();           //存储起点到当前节点的代价
+        const fScore = new Map();           //存储(gScore)+启发式代价(h)，是算法的优先级依据
+
+        const key = (n) => `${n.r},${n.c}`;     //生成节点的标识用于键值对映射
+        const h = (n) => Math.abs(n.r - end.r) + Math.abs(n.c - end.c);     //当前节点n到终点的预估代价（由启发式函数计算）
+                                                                            //作用是 “引导算法向终点方向搜索”
+                                                                            //曼哈顿距离的公式表示不绕路时当前格子到终点最小步数
+        gScore.set(key(start), 0);           //初始化，起点gScore设为零
+        fScore.set(key(start), h(start));           //起点的fScore设为h
+
+        /*核心循环*/
+        while (openSet.length > 0) {
+            openSet.sort((a, b) => fScore.get(key(a)) - fScore.get(key(b)));     //按fScore升序排序openset
+            let current = openSet.shift();          //取出fScore最小的节点作为current
+
+            if (current.r === end.r && current.c === end.c) {       //若当前节点是终点，回溯路径并返回
+                const path = [];
+                while (current) {
+                    path.push(current);
+                    current = cameFrom.get(key(current));       //沿cameFprm回溯父节点
+                }
+                return path;
+            }
+            
+            /*处理领居*/
+            const neighbors = [{r:current.r-1,c:current.c},{r:current.r+1,c:current.c},{r:current.r,c:current.c-1},{r:current.r,c:current.c+1}];
+            for (let nb of neighbors) {
+                if (nb.r<0 || nb.r>=ROWS || nb.c<0 || nb.c>=COLS) continue;   //边界校验，跳过超出地图的领居
+                const cost = TERRAIN_CONFIG[mapData[nb.r][nb.c]].cost;     //地形校验，跳过不可通行的地形
+                if (cost === Infinity) continue;
+
+                let tentativeG = gScore.get(key(current)) + cost;       //计算（起点-current-领居）的代价
+                if (tentativeG < (gScore.get(key(nb)) ?? Infinity)) {     //若临时代价更优（发现一条到达领居的更近路线）
+                    cameFrom.set(key(nb), current);        //记录/更新领居的父节点
+                    gScore.set(key(nb), tentativeG);         //更新邻居的gScore
+                    fScore.set(key(nb), tentativeG + h(nb));        //更新邻居的fScore
+                    if (!openSet.some(n => n.r === nb.r && n.c === nb.c)) openSet.push(nb);      //若邻居未在待探索集合中，加入openSet
+                }
+            }
+        }
+        return null;     //无可行路径
+    }
+
+    /*路径规划的执行函数*/
+    async function runPathfinding() {
+        /*前置校验*/
+        if (!startNode || !endNode) return alert("请设置起点和终点！");
+        document.querySelectorAll('.is-path').forEach(c => c.classList.remove('is-path'));   //移除已有路径
+
+        /*路径序列构建*/
+        const fullSequence = [startNode, ...waypoints, endNode];     //连接为一个完整的节点序列
+        let routes = [];
+
+        /*分段处理途径点与路径拼接*/
+        for (let i = 0; i < fullSequence.length - 1; i++) {
+            const segment = search(fullSequence[i], fullSequence[i+1]);
+            if (!segment) return alert(`无法打通第 ${i+1} 段路径！`);
+            routes = routes.concat(segment.reverse());      //反转后拼接
+        }
+
+        /*可视化，遍历最终路径routes的节点，找到对应 DOM 元素给非起点 / 终点的单元格添加.is-path类，通过requestAnimationFrame实现逐帧渲染，形成路径动画效果。*/
+        for (const node of routes) {
+            const cell = document.getElementById(`cell-${node.r}-${node.c}`);
+            if (!cell.classList.contains('is-start') && !cell.classList.contains('is-end')) cell.classList.add('is-path');
+            await new Promise(res => requestAnimationFrame(res));
+        }
+    }
+
+    //系统地图
+    function loadPresetMap() {
+        const type = document.getElementById('sys-map-select').value;     //获取地图类型
+        if(type === 'none') return;
+        
+        clearAll();       //清空地图
+        if(type === 'maze') {
+            for(let i=0; i<ROWS; i++) {
+                for(let j=0; j<COLS; j++) {    //迷宫
+                    if((i%2===0 && Math.random()>0.3) || (j%5===0 && Math.random()>0.5)) setCellTerrain(i, j, 'water');
+                }
+            }
+        } 
+        else if(type === 'highway') {      //高速
+            for(let j=0; j<COLS; j++) {
+                if(j > 2 && j < COLS-2) {
+                    setCellTerrain(6, j, 'fast');
+                    setCellTerrain(13, j, 'fast');
+                }
+            }
+        } 
+        else if(type === 'river') {      //河流
+            const midRow = Math.floor(ROWS / 2);
+            const midCol = Math.floor(COLS / 2);
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    // 生成纵横十字河流
+                    if (Math.abs(r - midRow) <= 1 || Math.abs(c - midCol) <= 1) {
+                        setCellTerrain(r, c, 'water');
+                    }
+                }
+            }
+            // 自动架设“桥梁”
+            for(let i=-2; i<=2; i++) {
+                setCellTerrain(midRow + i, midCol, 'road');
+                setCellTerrain(midRow, midCol + i, 'road');
+            }
+        }
+    }
+
+    /*地图模式切换函数*/
+    function switchMapMode(mode) {
+        const isSys = (mode === 'system');
+        document.getElementById('sys-map-select').style.display = isSys ? 'block' : 'none';
+        document.getElementById('btn-map-sys').className = isSys ? 'active' : '';
+        document.getElementById('btn-map-cus').className = isSys ? '' : 'active';
+        if(!isSys) clearAll();
+    }
+
+    /*编辑模式控制函数*/
+    function setMode(mode) {
+        editMode = mode;
+        document.querySelectorAll('.sidebar button').forEach(b => b.classList.remove('active'));
+        document.getElementById('mode-'+mode)?.classList.add('active');
+        document.getElementById('status-bar').textContent = `模式：设置 ${mode}`;
+    }
+
+    /*状态重置函数*/
+    function clearAll() {
+        startNode = null; endNode = null; waypoints = [];
+        initGrid();
+    }
+
+    /*地形编辑按钮的交互绑定*/
+    document.querySelectorAll('.t-btn').forEach(btn => {
+        btn.onclick = () => {
+            currentTerrain = btn.dataset.t;
+            editMode = 'terrain';
+            document.querySelectorAll('.t-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('status-bar').textContent = `笔刷：${btn.innerText.split('(')[0]}`;
+        };
+    });
+
+    initGrid();
+    // 控制鸣谢文本的展开与收起
+    function toggleCredits() {
+    const box = document.getElementById('credits-box');
+    box.style.display = (box.style.display === 'none' || box.style.display === '') ? 'block' : 'none';
+    }
+</script>
+</body>
+</html>
