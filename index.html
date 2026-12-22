@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <title>寻路游戏</title>
+    <link rel="icon" href="data:,">
     <style>
         :root { --cell-size: 28px; --primary: #3498db; --success: #34b93f; }
         body { font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #eaeff2; margin: 0; display: flex; height: 100vh; }
@@ -102,7 +103,7 @@
          <div style="margin-top: auto; padding-top: 20px;">   <!--鸣谢区-->
             <button onclick="toggleCredits()" style="font-size: 12px; color: #7f8c8d; background: #f8f9fa;">📜 特别鸣谢</button>
             <div id="credits-box" style="display: none; background: #f9f9f9; padding: 10px; border: 1px solid #eee; border-radius: 4px; font-size: 13px; color: #666; margin-top: 5px; line-height: 1.6;">
-                本项目借用了 <b>豆包，gimini</b> 提供技术支持，提示作者不知道该如何实现的代码<br>
+                本项目在实现过程中得到 <b>豆包、Gemini</b> 的技术支持，帮助解答作者不清楚该如何实现的代码问题。<br>
                 <b>【关于A*算法的介绍】</b><br>
                 在 A * 算法中，每个节点的优先级由f(n) = g(n) + h(n)决定：<br>
                 g(n)：起点到当前节点n的实际代价（已走的步数 / 地形成本）；<br>
@@ -314,10 +315,12 @@
                     }
                 }
             }
-            // 自动架设“桥梁”
-            for(let i=-2; i<=2; i++) {
-                setCellTerrain(midRow + i, midCol, 'road');
-                setCellTerrain(midRow, midCol + i, 'road');
+            // 在纵横河流上各架设两座桥，使被河流分开的四个区域彼此连通
+            for(const bridgeRow of [4, 15]) {
+                for(let c=midCol-1; c<=midCol+1; c++) setCellTerrain(bridgeRow, c, 'road');
+            }
+            for(const bridgeCol of [6, 23]) {
+                for(let r=midRow-1; r<=midRow+1; r++) setCellTerrain(r, bridgeCol, 'road');
             }
         }
     }
@@ -336,7 +339,8 @@
         editMode = mode;
         document.querySelectorAll('.sidebar button').forEach(b => b.classList.remove('active'));
         document.getElementById('mode-'+mode)?.classList.add('active');
-        document.getElementById('status-bar').textContent = `模式：设置 ${mode}`;
+        const modeNames = { start: '起点', end: '终点', waypoint: '途径点' };
+        document.getElementById('status-bar').textContent = `模式：设置${modeNames[mode] || mode}`;
     }
 
     /*状态重置函数*/
